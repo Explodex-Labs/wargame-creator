@@ -1,0 +1,5 @@
+{
+  "name": "Wargame Creator",
+  "description": "A dynamic Choose Your Own Adventure platform with AI-driven branching paths, a visual story tree, and a built-in node editor.",
+  "requestFramePermissions": []
+}
