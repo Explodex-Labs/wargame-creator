@@ -28,6 +28,23 @@ import {
   Save
 } from 'lucide-react';
 import { generateImageForNode, resizeBase64Image, generateSpeech } from '../services/geminiService';
+import { exportCampaign, getCampaignExportDetails, importCampaignFiles } from '../services/campaignStorageService';
+
+type SidebarFilterMode = 'all' | 'no_media' | 'image' | 'video' | 'dead_end';
+
+const isVideoUrl = (url?: string) => url?.startsWith('data:video/') || url?.endsWith('.mp4') || url?.endsWith('.webm');
+
+const formatFileSize = (size: number) => {
+  if (size < 1024) return `${size} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = size / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
+  }
+  return `${value.toFixed(1)} ${units[unitIndex]}`;
+};
 
 interface StoryEditorProps {
   story: Story;
@@ -47,12 +64,16 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
   const [justSaved, setJustSaved] = useState(false);
   const [navigationPendingId, setNavigationPendingId] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportName, setExportName] = useState(`${story.name}_Campaign`);
   const [isImporting, setIsImporting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isSidebarVisible, setIsSidebarVisible] = useState(window.innerWidth > 1024);
   
-  // Search states
+  // Search and filter states
   const [sidebarSearch, setSidebarSearch] = useState('');
+  const [sidebarFilter, setSidebarFilter] = useState<SidebarFilterMode>('all');
   const [inboundSearch, setInboundSearch] = useState('');
   const [choiceDestSearch, setChoiceDestSearch] = useState<Record<string, string>>({});
 
@@ -67,18 +88,30 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
     return JSON.stringify(editNode) !== JSON.stringify(original);
   }, [editNode, selectedNodeId, story.nodes]);
 
+  const campaignToExport = useMemo(() => {
+    if (!isDirty || !editNode) return story;
+    return {
+      ...story,
+      nodes: {
+        ...story.nodes,
+        [editNode.id]: editNode,
+      },
+    };
+  }, [editNode, isDirty, story]);
+  const exportDetails = useMemo(() => getCampaignExportDetails(campaignToExport), [campaignToExport]);
+
   useEffect(() => {
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
   // Close sidebar on mobile when a node is selected
-  const handleSelectNode = (id: string, force: boolean = false) => {
+  const handleSelectNode = (id: string, force: boolean = false, nodes = story.nodes) => {
     if (!force && isDirty) {
       setNavigationPendingId(id);
       return;
     }
     stopAudio();
-    const node = story.nodes[id];
+    const node = nodes[id];
     if (!node) return;
     
     setSelectedNodeId(id);
@@ -131,7 +164,17 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
   };
 
   const filteredNodes = useMemo(() => {
-    const allNodes = Object.values(story.nodes) as StoryNode[];
+    let allNodes = Object.values(story.nodes) as StoryNode[];
+    if (sidebarFilter === 'no_media') {
+      allNodes = allNodes.filter(node => !node.imageUrl);
+    } else if (sidebarFilter === 'image') {
+      allNodes = allNodes.filter(node => !!node.imageUrl && !isVideoUrl(node.imageUrl));
+    } else if (sidebarFilter === 'video') {
+      allNodes = allNodes.filter(node => !!node.imageUrl && isVideoUrl(node.imageUrl));
+    } else if (sidebarFilter === 'dead_end') {
+      allNodes = allNodes.filter(node => node.choices.length === 0);
+    }
+
     if (!sidebarSearch.trim()) return allNodes;
     const term = sidebarSearch.toLowerCase();
     return allNodes.filter(node => 
@@ -139,7 +182,7 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
       node.id.toLowerCase().includes(term) ||
       node.content.toLowerCase().includes(term)
     );
-  }, [story.nodes, sidebarSearch]);
+  }, [story.nodes, sidebarSearch, sidebarFilter]);
 
   const linkedNodeIds = useMemo(() => {
     const ids = new Set<string>();
@@ -330,15 +373,29 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
 
     const reader = new FileReader();
     reader.onload = async (e) => {
-      const base64 = e.target?.result as string;
-      if (isImage && !file.type.includes('gif')) {
-        const resized = await resizeBase64Image(base64, 800);
-        setEditNode({ ...editNode, imageUrl: resized });
-      } else if (isAudio) {
-        setEditNode({ ...editNode, audioUrl: base64 });
-      } else {
-        setEditNode({ ...editNode, imageUrl: base64 });
+      const base64 = e.target?.result;
+      if (typeof base64 !== 'string') {
+        alert('The selected media could not be read.');
+        return;
       }
+
+      try {
+        if (isImage && !file.type.includes('gif')) {
+          const resized = await resizeBase64Image(base64, 800);
+          setEditNode({ ...editNode, imageUrl: resized });
+        } else if (isAudio) {
+          setEditNode({ ...editNode, audioUrl: base64 });
+        } else {
+          setEditNode({ ...editNode, imageUrl: base64 });
+        }
+      } catch (error) {
+        console.error('Media processing failed', error);
+        alert(`Media processing failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      }
+    };
+    reader.onerror = () => {
+      console.error('Media file could not be read', reader.error);
+      alert('The selected media file could not be read.');
     };
     reader.readAsDataURL(file);
   };
@@ -370,57 +427,25 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
     if (file) processFile(file);
   };
 
+  const handleExportClick = () => {
+    setExportName(`${story.name}_Campaign`);
+    setExportProgress(0);
+    setIsExportModalOpen(true);
+  };
+
   const handleExport = async () => {
     setIsExporting(true);
+    setExportProgress(0);
     try {
-      const CHUNK_SIZE = 40; 
-      const nodesEntries = Object.entries(story.nodes);
-      const totalNodes = nodesEntries.length;
-      
-      if (totalNodes === 0) throw new Error("An empty saga cannot be forged into a file.");
-
-      const chunksCount = Math.ceil(totalNodes / CHUNK_SIZE);
-      
-      for (let i = 0; i < chunksCount; i++) {
-        const start = i * CHUNK_SIZE;
-        const end = start + CHUNK_SIZE;
-        const currentChunkNodes = Object.fromEntries(nodesEntries.slice(start, end));
-        
-        // Construct a partial story object for this chunk
-        const partialStory = {
-          ...story,
-          nodes: currentChunkNodes,
-          _chunk: {
-            index: i + 1,
-            total: chunksCount,
-            nodeCount: totalNodes
-          }
-        };
-
-        const dataStr = JSON.stringify(partialStory, null, 2);
-        const blob = new Blob([dataStr], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `${story.name.replace(/\s+/g, '_')}_Part_${i+1}_of_${chunksCount}.json`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        
-        // Small delay to ensure browser handles multiple downloads
-        if (chunksCount > 1) {
-             await new Promise(resolve => setTimeout(resolve, 500));
-        }
-      }
-      
-      if (chunksCount > 1) {
-        alert(`Vast Saga detected. It has been split into ${chunksCount} files. Ensure you keep all parts together!`);
-      }
+      await exportCampaign(campaignToExport, exportName, setExportProgress);
+      setIsExportModalOpen(false);
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2000);
     } catch (err) {
-      console.error(err);
-      alert("The export ritual was interrupted. The saga is too grand for common strings.");
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        console.error(err);
+        alert(`Campaign export failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      }
     } finally {
       setIsExporting(false);
     }
@@ -436,44 +461,18 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
 
     setIsImporting(true);
     try {
-      let mergedStory: Story | null = null;
-      const allNodes: Record<string, StoryNode> = {};
-
-      for (const file of files) {
-        const content = await file.text();
-        const part = JSON.parse(content) as Story;
-        
-        if (part.nodes) {
-          Object.assign(allNodes, part.nodes);
-        }
-        
-        // Favor the part with the startNodeId as the foundation
-        if (!mergedStory || part.startNodeId) {
-          mergedStory = part;
-        }
-      }
-
-      if (mergedStory) {
-        mergedStory.nodes = allNodes;
-        onUpdateStory(mergedStory);
-        const startNodeId = mergedStory.startNodeId;
-        if (story.nodes[startNodeId] || allNodes[startNodeId]) {
-            handleSelectNode(startNodeId);
-        }
-        alert("Fragments gathered. Saga unified.");
-      } else {
-        throw new Error("No data found.");
-      }
+      const mergedStory = await importCampaignFiles(files);
+      onUpdateStory(mergedStory);
+      handleSelectNode(mergedStory.startNodeId, true, mergedStory.nodes);
+      alert('Campaign data imported and assembled.');
     } catch (err) {
       console.error(err);
-      alert("Integration failed. Ensure all parts are valid Saga JSON fragments.");
+      alert(`Campaign import failed: ${err instanceof Error ? err.message : 'Check that the selected JSON or ZIP files contain valid campaign data.'}`);
     } finally {
       setIsImporting(false);
       event.target.value = ''; 
     }
   };
-
-  const isVideoUrl = (url?: string) => url?.startsWith('data:video/') || url?.endsWith('.mp4') || url?.endsWith('.webm');
 
   return (
     <div className="flex h-[calc(100vh-64px)] overflow-hidden relative">
@@ -481,7 +480,7 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
         type="file" 
         ref={fileInputRef} 
         onChange={handleImportFile} 
-        accept=".json" 
+        accept=".json,.zip"
         multiple
         className="hidden" 
       />
@@ -504,22 +503,22 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
            <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-indigo-400" />
-                <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Saga Identity</label>
+                <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Campaign Identity</label>
               </div>
               <div className="flex gap-1">
                 <button 
                   onClick={handleImportClick} 
                   disabled={isImporting}
                   className="p-1.5 hover:bg-slate-800 rounded text-amber-500 transition-colors"
-                  title="Import Saga JSON"
+                  title="Import Campaign JSON/ZIP"
                 >
                   {isImporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                 </button>
                 <button 
-                  onClick={handleExport} 
+                  onClick={handleExportClick}
                   disabled={isExporting}
                   className="p-1.5 hover:bg-slate-800 rounded text-emerald-500 transition-colors"
-                  title="Export Saga JSON"
+                  title="Export Campaign JSON/ZIP"
                 >
                   {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                 </button>
@@ -557,6 +556,24 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
                 {sidebarSearch && <button onClick={(e) => { e.stopPropagation(); setSidebarSearch(''); }} className="pointer-events-auto text-slate-500 hover:text-white"><X className="w-3 h-3" /></button>}
               </div>
            </div>
+        </div>
+
+        <div className="px-4 py-3 bg-slate-950/30 border-b border-slate-800/50">
+          <div className="flex items-center gap-2">
+            <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              aria-label="Filter missions"
+              value={sidebarFilter}
+              onChange={event => setSidebarFilter(event.target.value as SidebarFilterMode)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer font-medium"
+            >
+              <option value="all">All Missions ({Object.keys(story.nodes).length})</option>
+              <option value="no_media">No Image/Video</option>
+              <option value="image">Image Missions</option>
+              <option value="video">Video Missions</option>
+              <option value="dead_end">Dead Ends (No Choices)</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -618,6 +635,103 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
         >
           <Menu className="w-5 h-5" />
         </button>
+      )}
+
+      {isExportModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="campaign-export-title"
+            className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl animate-in zoom-in-95 duration-200"
+          >
+            <div className="flex items-center gap-3 mb-5">
+              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
+                <Download className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="campaign-export-title" className="text-xl font-bold text-white">Export Campaign</h3>
+                <p className="text-xs text-slate-500">Review campaign size and export format.</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-widest text-slate-500">Scenes</p>
+                <p className="text-lg font-semibold text-white">{exportDetails.nodeCount}</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-widest text-slate-500">Embedded media</p>
+                <p className="text-lg font-semibold text-white">{formatFileSize(exportDetails.embeddedMediaBytes)}</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-widest text-slate-500">Estimated data size</p>
+                <p className="text-lg font-semibold text-white">{formatFileSize(exportDetails.estimatedJsonSize)}</p>
+              </div>
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                <p className="text-[10px] uppercase tracking-widest text-slate-500">Likely format</p>
+                <p className="text-lg font-semibold text-white">
+                  {exportDetails.chunksCount !== 1 || exportDetails.estimatedJsonSize >= 2_000_000 ? 'ZIP' : 'JSON'}
+                  {exportDetails.chunksCount > 1 ? ` · ${exportDetails.chunksCount} parts` : ''}
+                </p>
+              </div>
+            </div>
+
+            <label htmlFor="campaign-export-name" className="block text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">
+              Export filename
+            </label>
+            <input
+              id="campaign-export-name"
+              type="text"
+              value={exportName}
+              onChange={event => setExportName(event.target.value)}
+              disabled={isExporting}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              placeholder="Campaign name"
+            />
+            <p className="text-[10px] text-slate-500 mt-2 mb-6">The .json or .zip extension is added automatically.</p>
+
+            {isExporting && (
+              <div className="mb-6" aria-live="polite">
+                <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                  <span>{exportProgress >= 100 ? 'Finalizing export' : 'Exporting campaign'}</span>
+                  <span>{Math.round(exportProgress)}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Campaign export progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(exportProgress)}
+                  className="h-2 overflow-hidden rounded-full bg-slate-800"
+                >
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-[width] duration-200"
+                    style={{ width: `${Math.min(100, Math.max(0, exportProgress))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setIsExportModalOpen(false)}
+                disabled={isExporting}
+                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 rounded-xl font-bold transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleExport}
+                disabled={isExporting || !exportName.trim()}
+                className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all"
+              >
+                {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                {isExporting ? 'Exporting…' : 'Export'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Main Panel */}
