@@ -131,7 +131,7 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className={`${mode === 'playing' ? 'h-dvh overflow-hidden' : 'min-h-screen'} flex flex-col bg-slate-950 text-slate-100`}>
       <input type="file" ref={fileInputRef} onChange={handleImportFile} accept=".json" multiple className="hidden" />
       
       {(isImporting || isForging) && (
@@ -182,23 +182,23 @@ const App: React.FC = () => {
         </div>
       )}
       
-      <nav className="h-16 bg-slate-900 border-b border-slate-800 px-6 flex items-center justify-between sticky top-0 z-50">
+      <nav className="sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-3 sm:px-6">
         <div className="flex items-center gap-3 cursor-pointer" onClick={() => safeSetMode('welcome')}>
           <div className="bg-indigo-600 p-1.5 rounded-lg"><Compass className="w-5 h-5 text-white" /></div>
-          <h1 className="text-lg font-bold tracking-tighter text-white">WargameForge</h1>
+          <h1 className="text-sm font-bold tracking-tighter text-white sm:text-lg">WargameForge</h1>
         </div>
         {mode !== 'welcome' && (
           <div className="flex gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-            <button onClick={() => safeSetMode('playing')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${mode === 'playing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>PLAY</button>
-            <button onClick={() => safeSetMode('editing')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${mode === 'editing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>EDITOR</button>
-            <button onClick={() => safeSetMode('visualizing')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${mode === 'visualizing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>GRAPH</button>
+            <button onClick={() => safeSetMode('playing')} className={`rounded-lg px-2 py-1.5 text-[10px] font-bold transition sm:px-4 sm:text-xs ${mode === 'playing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>PLAY</button>
+            <button onClick={() => safeSetMode('editing')} className={`rounded-lg px-2 py-1.5 text-[10px] font-bold transition sm:px-4 sm:text-xs ${mode === 'editing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>EDITOR</button>
+            <button onClick={() => safeSetMode('visualizing')} className={`rounded-lg px-2 py-1.5 text-[10px] font-bold transition sm:px-4 sm:text-xs ${mode === 'visualizing' ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-200'}`}>GRAPH</button>
           </div>
         )}
       </nav>
 
-      <main className="flex-1 flex flex-col">
+      <main className={`flex flex-1 flex-col ${mode === 'playing' ? 'min-h-0 overflow-hidden' : ''}`}>
         {saveError && (
-          <div className="bg-amber-500/10 border-b border-amber-500/30 px-6 py-2 flex items-center justify-center gap-3 animate-in slide-in-from-top duration-300">
+          <div className="flex shrink-0 items-center justify-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 animate-in slide-in-from-top duration-300 sm:px-6">
              <AlertTriangle className="w-4 h-4 text-amber-500" />
              <p className="text-xs font-bold text-amber-200/80 uppercase tracking-widest">Storage limit hit. Use "Export" in the Editor to manually save your work!</p>
              <button onClick={() => setSaveError(false)} className="ml-4 text-slate-500 hover:text-white"><X className="w-3.5 h-3.5" /></button>
@@ -233,12 +233,12 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {mode === 'playing' && <StoryPlayer story={story} playerName={playerName || 'Adventurer'} onUpdateStory={handleUpdateStory} onReset={() => safeSetMode('welcome')} />}
+        {mode === 'playing' && <div className="min-h-0 flex-1"><StoryPlayer story={story} playerName={playerName || 'Adventurer'} onUpdateStory={handleUpdateStory} onReset={() => safeSetMode('welcome')} /></div>}
         {mode === 'editing' && <StoryEditor story={story} onUpdateStory={handleUpdateStory} onExit={() => safeSetMode('welcome')} onDirtyChange={setEditorIsDirty} />}
         {mode === 'visualizing' && <StoryVisualizer story={story} />}
       </main>
 
-      <footer className="h-10 border-t border-slate-900 bg-slate-950 px-6 flex items-center justify-between text-[9px] text-slate-700 uppercase tracking-widest font-bold">
+      <footer className="flex h-10 shrink-0 items-center justify-between border-t border-slate-900 bg-slate-950 px-3 text-[8px] font-bold uppercase tracking-wider text-slate-700 sm:px-6 sm:text-[9px] sm:tracking-widest">
         <span>Saga: {story.name}</span>
         <div className="flex items-center gap-4">
           {saveError && <span className="text-amber-600">Manual Save Required</span>}

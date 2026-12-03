@@ -41,6 +41,7 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const synthRef = useRef<SpeechSynthesis | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const storyContentRef = useRef<HTMLDivElement | null>(null);
 
   const currentNode = story.nodes[currentNodeId];
 
@@ -73,6 +74,9 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
   }, [playbackSpeed, currentNode.audioSpeed]);
 
   useEffect(() => {
+    if (storyContentRef.current) {
+      storyContentRef.current.scrollTop = 0;
+    }
     return () => {
       stopAudio();
       stopSavedAudio();
@@ -186,7 +190,6 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
     stopAudio();
     setCurrentNodeId(targetId);
     setHistory(prev => [...prev, targetId]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleStepBack = () => {
@@ -196,7 +199,6 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
     newHistory.pop();
     setCurrentNodeId(newHistory[newHistory.length - 1]);
     setHistory(newHistory);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAiGeneration = async () => {
@@ -255,9 +257,9 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
   if (!currentNode) return null;
 
   return (
-    <div className="max-w-2xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
-      <div className="bg-slate-800/40 backdrop-blur-xl rounded-3xl overflow-hidden border border-slate-700/50 shadow-2xl">
-        <div className="relative aspect-video bg-slate-950 flex items-center justify-center group border-b border-slate-700/50">
+    <div className="h-full min-h-0 w-full overflow-hidden p-2 sm:p-4 lg:p-5">
+      <div className="grid h-full min-h-0 grid-cols-1 overflow-hidden rounded-2xl border border-slate-700/50 bg-slate-800/40 shadow-2xl backdrop-blur-xl lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:rounded-3xl">
+        <div className="relative flex h-[20dvh] min-h-24 max-h-[180px] items-center justify-center border-b border-slate-700/50 bg-slate-950 group sm:h-[24dvh] sm:max-h-[240px] md:h-[32dvh] md:max-h-[320px] lg:h-full lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r">
           {currentNode.imageUrl ? (
             isVideoUrl(currentNode.imageUrl) ? (
               <video src={currentNode.imageUrl} className="w-full h-full object-contain" autoPlay loop muted playsInline />
@@ -270,73 +272,82 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
             </div>
           )}
           {history.length > 1 && (
-            <button onClick={handleStepBack} className="absolute top-4 left-4 p-2.5 bg-slate-900/80 hover:bg-indigo-600 text-white rounded-full transition-all shadow-xl backdrop-blur">
+            <button onClick={handleStepBack} aria-label="Go back one scene" title="Previous scene" className="absolute left-3 top-3 rounded-full bg-slate-900/80 p-2.5 text-white shadow-xl backdrop-blur transition-all hover:bg-indigo-600 sm:left-4 sm:top-4">
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
           
           <button
             onClick={() => setShowFullSettings(!showFullSettings)}
-            className={`absolute top-4 right-4 p-2.5 rounded-full transition-all backdrop-blur z-20 ${
+            className={`absolute right-3 top-3 z-20 rounded-full p-2.5 backdrop-blur transition-all sm:right-4 sm:top-4 ${
               showFullSettings ? 'bg-indigo-600 text-white shadow-lg' : 'bg-slate-900/80 text-slate-400 hover:text-white'
             }`}
             title="Narration Settings"
+            aria-label="Narration settings"
           >
             <Settings className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-8 sm:p-12">
+        <div className="relative flex min-h-0 flex-col gap-3 p-3 sm:gap-4 sm:p-5 lg:p-7">
           {/* Quick Controls */}
-          <div className="flex flex-wrap items-center gap-2 mb-10 p-4 bg-slate-950/50 rounded-2xl border border-slate-700/40 shadow-inner">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-slate-700/40 bg-slate-950/50 p-2 shadow-inner sm:gap-3 sm:p-3">
              <button 
                onClick={handleReadAloud} 
-               className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl transition-all shadow-lg font-bold text-sm min-w-[140px] ${
+               aria-label={isNarrating ? 'Stop live narration' : 'Read scene aloud'}
+               title={isNarrating ? 'Stop live narration' : 'Read scene aloud'}
+               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all shadow-lg ${
                  isNarrating 
                  ? 'bg-red-600 text-white' 
                  : 'bg-indigo-600 text-white hover:bg-indigo-500'
                }`}
-               title="Generate live narration"
              >
-               {isNarrating ? <VolumeX className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
-               {isNarrating ? 'Stop' : 'Forge Live Voice'}
+               {isNarrating ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
              </button>
 
              {currentNode.audioUrl && (
                <button 
                  onClick={handlePlaySavedAudio} 
-                 className={`flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl transition-all shadow-lg font-bold text-sm min-w-[140px] ${
+                 aria-label={isPlayingSaved ? 'Stop saved narration' : 'Play saved narration'}
+                 title={isPlayingSaved ? 'Stop saved narration' : 'Play saved narration'}
+                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all shadow-lg ${
                    isPlayingSaved 
                    ? 'bg-red-600 text-white' 
                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
                  }`}
-                 title="Play pre-rendered narration"
                >
                  {isPlayingSaved ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-                 {isPlayingSaved ? 'Stop' : 'Play Saved Narration'}
                </button>
              )}
 
-             <div className="h-10 w-px bg-slate-800 mx-1 hidden md:block"></div>
+             <div className="mx-1 hidden h-8 w-px bg-slate-800 sm:block"></div>
 
-             <div className="relative flex flex-col gap-1 min-w-[70px]">
-                <label className="text-[9px] font-bold uppercase text-slate-600 tracking-wider ml-1">Speed</label>
+             <div className="relative flex min-w-[76px] flex-col gap-1">
+                <label className="ml-1 text-[9px] font-bold uppercase tracking-wider text-slate-500">Speed</label>
                 <select 
                   value={playbackSpeed}
                   onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
-                  className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-xs font-bold rounded-lg px-2 py-2.5 appearance-none focus:ring-1 focus:ring-indigo-500 transition-all outline-none"
+                  aria-label="Narration playback speed"
+                  className="w-full appearance-none rounded-lg border border-slate-800 bg-slate-900 px-2 py-2 text-xs font-bold text-slate-200 outline-none transition-all focus:ring-1 focus:ring-indigo-500"
                 >
                   {SPEEDS.map(s => <option key={s} value={s}>{s.toFixed(1)}x</option>)}
                 </select>
              </div>
 
-             <div className="flex flex-col gap-1 flex-1 min-w-[150px]">
-                <div className="flex justify-between items-center ml-1">
-                   <label className="text-[9px] font-bold uppercase text-slate-600 tracking-wider">
+             <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="ml-1 flex items-center justify-between">
+                   <label className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
                       Narrator: {(useAiVoice && hasApiKey) ? 'AI' : 'Local'}
                    </label>
                    {hasApiKey && (
-                    <button onClick={() => setUseAiVoice(!useAiVoice)} className="text-[9px] font-bold text-indigo-400 hover:text-indigo-300 uppercase underline">Switch</button>
+                    <button
+                      onClick={() => setUseAiVoice(!useAiVoice)}
+                      aria-label="Change live voice"
+                      title="Change live voice"
+                      className="rounded-md p-1 text-indigo-400 transition hover:bg-slate-800 hover:text-indigo-300"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
                    )}
                 </div>
                 
@@ -344,6 +355,7 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
                   <select 
                     value={selectedAiVoice}
                     onChange={(e) => setSelectedAiVoice(e.target.value)}
+                    aria-label="AI narrator voice"
                     className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-xs font-medium rounded-lg px-2 py-2.5 outline-none"
                   >
                     {AI_VOICES.map(v => <option key={v.name} value={v.name}>{v.label}</option>)}
@@ -352,6 +364,7 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
                   <select 
                     value={selectedLocalVoiceURI}
                     onChange={(e) => setSelectedLocalVoiceURI(e.target.value)}
+                    aria-label="Local narrator voice"
                     className="w-full bg-slate-900 border border-slate-800 text-slate-200 text-[11px] font-medium rounded-lg px-2 py-2.5 outline-none truncate"
                   >
                     {localVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>) }
@@ -363,7 +376,7 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
 
           {/* Full Settings Panel (Missing previously) */}
           {showFullSettings && (
-            <div className="mb-10 p-6 bg-slate-900 border border-slate-700 rounded-3xl animate-in slide-in-from-top-2 duration-300 shadow-xl relative overflow-hidden">
+            <div className="absolute right-3 top-14 z-30 max-h-[75%] w-[calc(100%-1.5rem)] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-xl animate-in slide-in-from-top-2 duration-300 sm:right-5 sm:w-80 sm:p-6">
               <div className="absolute top-0 right-0 p-3"><Settings className="w-12 h-12 text-slate-800/30" /></div>
               <div className="relative space-y-6">
                 <div className="flex justify-between items-center">
@@ -410,42 +423,42 @@ const StoryPlayer: React.FC<StoryPlayerProps> = ({ story, playerName, onUpdateSt
             </div>
           )}
 
-          <div className="mb-12">
-             <h2 className="text-3xl font-bold text-white tracking-tight mb-6">{currentNode.title}</h2>
-             <p className="story-text text-xl leading-relaxed text-slate-200 whitespace-pre-wrap">
+          <div ref={storyContentRef} className="min-h-20 flex-1 overflow-y-auto overscroll-contain pr-1 sm:min-h-24 sm:pr-2">
+             <h2 className="mb-2 text-xl font-bold tracking-tight text-white sm:mb-3 sm:text-2xl lg:text-3xl">{currentNode.title}</h2>
+             <p className="story-text whitespace-pre-wrap text-base leading-relaxed text-slate-200 sm:text-lg lg:text-xl">
                {currentNode.content.replace(/{name}/g, playerName)}
              </p>
           </div>
 
-          <div className="space-y-4">
+          <div className="flex max-h-[28%] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain pr-1 sm:max-h-[30%] lg:max-h-[35%]">
             {currentNode.choices.length > 0 ? (
               currentNode.choices.map((choice) => (
                 <button 
                   key={choice.id} 
                   onClick={() => handleChoice(choice.targetNodeId)} 
-                  className="w-full group flex items-center justify-between p-6 bg-slate-700/20 hover:bg-indigo-600/10 border border-slate-700 hover:border-indigo-500 rounded-2xl transition-all shadow-sm"
+                  className="group flex w-full shrink-0 items-center justify-between gap-3 rounded-xl border border-slate-700 bg-slate-700/20 px-3 py-2 text-left shadow-sm transition-all hover:border-indigo-500 hover:bg-indigo-600/10 sm:rounded-2xl sm:px-4 sm:py-3"
                 >
-                  <span className="text-lg font-semibold text-slate-200 group-hover:text-white">{choice.text}</span>
-                  <ArrowRight className="w-5 h-5 text-slate-500 group-hover:text-indigo-400 group-hover:translate-x-1 transition-transform" />
+                  <span className="text-sm font-semibold text-slate-200 group-hover:text-white sm:text-base">{choice.text}</span>
+                  <ArrowRight className="h-5 w-5 shrink-0 text-slate-500 transition-transform group-hover:translate-x-1 group-hover:text-indigo-400" />
                 </button>
               ))
             ) : (
               hasApiKey ? (
-                <div className="text-center pt-8">
-                  <button onClick={handleAiGeneration} disabled={isGenerating} className="inline-flex items-center gap-3 px-12 py-5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:scale-105 rounded-2xl font-bold shadow-2xl transition-all text-lg">
+                <div className="py-1 text-center">
+                  <button onClick={handleAiGeneration} disabled={isGenerating} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-5 py-3 text-sm font-bold shadow-xl transition-all hover:scale-[1.02] disabled:opacity-60 sm:px-8 sm:text-base">
                     {isGenerating ? <Loader2 className="w-6 h-6 animate-spin" /> : <Sparkles className="w-6 h-6" />}
                     {isGenerating ? 'Forging Path...' : 'Explore Further'}
                   </button>
                 </div>
               ) : (
-                <div className="text-center pt-8 p-6 bg-slate-900/50 rounded-2xl border border-dashed border-slate-800">
-                  <p className="text-slate-500 text-sm">The saga ends here. No further paths have been woven.</p>
+                <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/50 p-3 text-center">
+                  <p className="text-xs text-slate-500 sm:text-sm">The saga ends here. No further paths have been woven.</p>
                 </div>
               )
             )}
           </div>
 
-          <div className="mt-20 flex justify-center gap-10 text-[10px] font-bold uppercase tracking-widest text-slate-600">
+          <div className="flex shrink-0 justify-center gap-8 pt-1 text-[10px] font-bold uppercase tracking-widest text-slate-600">
              <button onClick={() => confirm("Restart?") && setCurrentNodeId(story.startNodeId)} className="hover:text-indigo-400 flex items-center gap-2 transition-colors"><RefreshCcw className="w-3.5 h-3.5" /> Restart</button>
              <button onClick={onReset} className="hover:text-indigo-400 flex items-center gap-2 transition-colors"><Compass className="w-3.5 h-3.5" /> Portal</button>
           </div>
