@@ -795,8 +795,8 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
                   <div className="flex justify-center mb-6 text-amber-500">
                     <AlertTriangle className="w-16 h-16" />
                   </div>
-                  <h3 className="text-2xl font-bold text-white text-center mb-2">Unsaved Echoes</h3>
-                  <p className="text-slate-400 text-center mb-8">This scene contains changes that haven't been etched into the saga. How shall we proceed?</p>
+                  <h3 className="text-2xl font-bold text-white text-center mb-2">Unsaved Scene</h3>
+                  <p className="text-slate-400 text-center mb-8">This scene contains changes that haven't been saved. How shall we proceed?</p>
                   
                   <div className="grid gap-3">
                     <button 
@@ -809,7 +809,7 @@ const StoryEditor: React.FC<StoryEditorProps> = ({ story, onUpdateStory, onExit,
                       onClick={handleModalDiscard}
                       className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-bold transition-all"
                     >
-                      Discard Fragments
+                      Discard Changes
                     </button>
                     <button 
                       onClick={() => setNavigationPendingId(null)}
